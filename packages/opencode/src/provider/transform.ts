@@ -215,6 +215,41 @@ function normalizeMessages(
     })
   }
 
+  if (model.providerID === "openai") {
+    // A session built on the native Gemini path stores tool-call IDs that carry a
+    // thought-signature (e.g. "call_0:geminisig:AY89a1+…"); the ':' and '+' are
+    // invalid OpenAI tool-call IDs, so RESUMING such a session via the OpenAI-
+    // compatible API fails to build the request ("Unexpected server error" before
+    // any model call). Scrub tool-call and tool-result IDs with the same rule so
+    // the pairing is preserved. No-op for native OpenAI IDs (already valid).
+    const scrub = (id: string) => id.replace(/[^a-zA-Z0-9_-]/g, "_")
+    msgs = msgs.map((msg) => {
+      if (msg.role === "assistant" && Array.isArray(msg.content)) {
+        return {
+          ...msg,
+          content: msg.content.map((part) => {
+            if (part.type === "tool-call" || part.type === "tool-result") {
+              return { ...part, toolCallId: scrub(part.toolCallId) }
+            }
+            return part
+          }),
+        }
+      }
+      if (msg.role === "tool" && Array.isArray(msg.content)) {
+        return {
+          ...msg,
+          content: msg.content.map((part) => {
+            if (part.type === "tool-result") {
+              return { ...part, toolCallId: scrub(part.toolCallId) }
+            }
+            return part
+          }),
+        }
+      }
+      return msg
+    })
+  }
+
   if (
     model.providerID === "mistral" ||
     model.api.id.toLowerCase().includes("mistral") ||
